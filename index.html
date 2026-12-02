@@ -1687,7 +1687,6 @@
                         document.getElementById(id).readOnly = true;
                     });
                     document.getElementById('reg-role').disabled = true;
-                    alert(t.verificationCodeSent);
                 } catch (err) {
                     await clearRegistrationVerification();
                     alert("שגיאה בשליחת קוד האימות: " + (err.message || err));
