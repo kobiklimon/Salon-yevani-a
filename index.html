@@ -225,7 +225,7 @@
                 reportMonthLabel: "חודש לדוח:",
                 reportMonthRequired: "יש לבחור חודש לדוח.",
                 reportLoading: "טוען נתוני דוח...",
-                reportNoEvents: "לא נמצאו הופעות התואמות לסינון בחודש שנבחר.",
+                reportNoEvents: "אין נתונים להצגה.",
                 filterMusicianLabel: "סינון לפי איש צוות / נגן:",
                 allMusicians: "כל אנשי הצוות",
                 filterBranchReportLabel: "סינון לפי סניף:",
@@ -422,7 +422,7 @@
                 reportMonthLabel: "Report month:",
                 reportMonthRequired: "Select a report month.",
                 reportLoading: "Loading report data...",
-                reportNoEvents: "No shows match the filters for the selected month.",
+                reportNoEvents: "No data to display.",
                 filterMusicianLabel: "Filter by Staff / Musician:",
                 allMusicians: "All Staff Members",
                 filterBranchReportLabel: "Filter by Branch:",
@@ -615,7 +615,7 @@
                 reportMonthLabel: "Μήνας αναφοράς:",
                 reportMonthRequired: "Επιλέξτε μήνα αναφοράς.",
                 reportLoading: "Φόρτωση δεδομένων αναφοράς...",
-                reportNoEvents: "Δεν βρέθηκαν εμφανίσεις για τα επιλεγμένα φίλτρα και τον μήνα.",
+                reportNoEvents: "Δεν υπάρχουν δεδομένα για εμφάνιση.",
                 filterMusicianLabel: "Φίλτρο ανά μέλος / μουσικό:",
                 allMusicians: "Όλα τα μέλη",
                 filterBranchReportLabel: "Φίλτρο ανά κατάστημα:",
@@ -2629,8 +2629,25 @@
                     ].filter((branch, index, branches) =>
                         branches.findIndex(candidate => candidate.id === branch.id) === index
                     );
+                    if (!managerOnly) {
+                        const branchSelect = document.getElementById('branch-select');
+                        const selectedBranchId = currentBranchId;
+                        if (branchSelect) {
+                            branchSelect.replaceChildren(new Option(t.allBranches, ''));
+                            allBranches.forEach(branch => {
+                                branchSelect.add(new Option(branch.name || '', branch.id));
+                            });
+                        }
+                        currentBranchId = allBranches.some(branch => branch.id === selectedBranchId)
+                            ? selectedBranchId
+                            : '';
+                        if (branchSelect) branchSelect.value = currentBranchId;
+                    }
                 }
                 saveAppDataLocally();
+                if (!isAdmin && !managerOnly && currentBranchId) {
+                    monthEvents = monthEvents.filter(event => event.branchId === currentBranchId);
+                }
             } catch (err) {
                 console.log("Network error, loading offline cache...");
                 loadAppDataFromOfflineCache();
@@ -3514,38 +3531,33 @@
             const container = document.getElementById('my-logs-container');
             if (!container) return;
             const t = i18n[currentLang];
+            const phone = cleanPhone(currentUserPhone);
 
             try {
-                const snap = await getDocs(query(collection(db, "audit_logs"), orderBy("timestamp", "desc")));
-                let myLogs = [];
-                snap.forEach(d => {
-                    const data = d.data();
-                    if (cleanPhone(data.userPhone) === cleanPhone(currentUserPhone)) {
-                        myLogs.push(data);
-                    }
-                });
-
-                const latest50 = myLogs.slice(0, 50);
-                let html = `<h3 style="color:var(--accent-gold); margin-bottom:10px;">${t.historyTitle}</h3>`;
-
-                if (latest50.length === 0) {
-                    html += `<p style="color:var(--text-muted);">${currentLang === 'he' ? 'אין עדיין פעולות מתועדות בהיסטוריה שלך.' : (currentLang === 'el' ? 'Δεν υπάρχουν ακόμη καταγεγραμμένες ενέργειες.' : 'No recorded actions in your history yet.')}</p>`;
-                } else {
-                    html += '<div style="margin-top:10px;">';
-                    latest50.forEach(log => {
-                        const translated = translateAuditLog(log, t);
-
-                        html += `
-                            <div class="log-item">
-                                <strong style="color:var(--accent-gold);">${escapeHtml(translated.action || 'Action')}</strong> | <small style="color:var(--text-muted);">${escapeHtml(log.dateStr || '')}</small><br>
-                                <span style="color:#fff;">📝 ${escapeHtml(translated.details)}</span>
-                            </div>
-                        `;
-                    });
-                    html += '</div>';
+                const snap = await getDocs(query(
+                    collection(db, "audit_logs"),
+                    where("userPhone", "==", phone),
+                    orderBy("timestamp", "desc"),
+                    limit(50)
+                ));
+                if (snap.empty) {
+                    container.innerHTML = '';
+                    return;
                 }
 
-                container.innerHTML = html;
+                let html = `<h3 style="color:var(--accent-gold); margin-bottom:10px;">${t.historyTitle}</h3><div style="margin-top:10px;">`;
+                snap.forEach(document => {
+                    const log = document.data();
+                    const translated = translateAuditLog(log, t);
+
+                    html += `
+                        <div class="log-item">
+                            <strong style="color:var(--accent-gold);">${escapeHtml(translated.action || 'Action')}</strong> | <small style="color:var(--text-muted);">${escapeHtml(log.dateStr || '')}</small><br>
+                            <span style="color:#fff;">📝 ${escapeHtml(translated.details)}</span>
+                        </div>
+                    `;
+                });
+                container.innerHTML = `${html}</div>`;
             } catch (err) {
                 container.innerHTML = `<p style="color:var(--danger);">שגיאה בטעינת היסטוריה: ${escapeHtml(err.message)}</p>`;
             }

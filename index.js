@@ -189,6 +189,48 @@ async function enqueuePushNotifications(phones, title, body, tabTarget = "notifs
     return tokenValues.length;
 }
 
+async function enqueueEventAssignmentPush(eventId, changeType, phones, title, body) {
+    const normalizedPhones = new Set(phones.map(normalizePhone).filter(Boolean));
+    if (!normalizedPhones.size) return 0;
+
+    const tokensSnapshot = await db.collection("push_tokens").get();
+    const tokens = new Map();
+    tokensSnapshot.docs.forEach(tokenSnapshot => {
+        const tokenData = tokenSnapshot.data();
+        if (normalizedPhones.has(normalizePhone(tokenData.userPhone)) &&
+            typeof tokenData.token === "string" && tokenData.token) {
+            tokens.set(tokenData.token, tokenSnapshot.id);
+        }
+    });
+    if (!tokens.size) return 0;
+
+    const notificationKey = createHash("sha256")
+        .update(`${eventId}:${changeType}`)
+        .digest("hex");
+    const markerRef = db.collection("push_notification_events").doc(notificationKey);
+    return db.runTransaction(async transaction => {
+        const markerSnapshot = await transaction.get(markerRef);
+        if (markerSnapshot.exists) return 0;
+
+        transaction.create(markerRef, {
+            createdAt: FieldValue.serverTimestamp()
+        });
+        tokens.forEach((token, tokenDocumentId) => {
+            const pushId = createHash("sha256")
+                .update(`${notificationKey}:${tokenDocumentId}`)
+                .digest("hex");
+            transaction.create(db.collection("pending_pushes").doc(pushId), {
+                token,
+                title,
+                body,
+                tabTarget: "calendar",
+                createdAt: FieldValue.serverTimestamp()
+            });
+        });
+        return tokens.size;
+    });
+}
+
 async function getAdministratorPhones() {
     const musiciansSnapshot = await db.collection("musicians").get();
     return [...new Set([
@@ -1370,6 +1412,92 @@ function getEventSingers(eventData) {
         .filter(Boolean)
         .map(match => [match[1], match[1]]));
 }
+
+function getAssignedStaffIds(eventData) {
+    const detailIds = Array.isArray(eventData.assignedStaffDetails)
+        ? eventData.assignedStaffDetails.map(staff => staff.musicianId)
+        : [];
+    const assignedIds = Array.isArray(eventData.assignedStaffIds)
+        ? eventData.assignedStaffIds
+        : [];
+    return [...new Set([...assignedIds, ...detailIds])]
+        .filter(musicianId => typeof musicianId === "string" && musicianId);
+}
+
+async function getAssignedStaffPhone(musicianId, eventData) {
+    const musicianSnapshot = await db.collection("musicians").doc(musicianId).get();
+    const musicianPhone = musicianSnapshot.exists
+        ? normalizePhone(musicianSnapshot.data().phone)
+        : "";
+    if (musicianPhone) return musicianPhone;
+
+    const staffDetails = Array.isArray(eventData.assignedStaffDetails)
+        ? eventData.assignedStaffDetails.find(staff => staff.musicianId === musicianId)
+        : null;
+    return normalizePhone(staffDetails?.phoneId);
+}
+
+exports.notifyAssignedStaffOfEventChange = onDocumentWritten(
+    { document: "events/{eventId}", retry: true },
+    async event => {
+        const beforeSnapshot = event.data.before;
+        const afterSnapshot = event.data.after;
+        if (!afterSnapshot.exists) return;
+
+        const before = beforeSnapshot.exists ? beforeSnapshot.data() : {};
+        const after = afterSnapshot.data();
+        const beforeIds = new Set(getAssignedStaffIds(before));
+        const afterIds = new Set(getAssignedStaffIds(after));
+        const addedIds = [...afterIds].filter(musicianId => !beforeIds.has(musicianId));
+        const removedIds = [...beforeIds].filter(musicianId => !afterIds.has(musicianId));
+        if (!addedIds.length && !removedIds.length) return;
+
+        let branchName = String(after.branchName || before.branchName || "");
+        if (!branchName && typeof after.branchId === "string" && after.branchId) {
+            const branchSnapshot = await db.collection("branches").doc(after.branchId).get();
+            if (branchSnapshot.exists) branchName = String(branchSnapshot.data().name || "");
+        }
+        const eventDetails = `בסניף ${branchName || "שלך"} בתאריך ${String(after.date || "לא צוין")} בשעה ${String(after.time || "לא צוינה")}.`;
+        const staffDetails = new Map([
+            ...((Array.isArray(before.assignedStaffDetails) ? before.assignedStaffDetails : [])
+                .map(staff => [staff.musicianId, before])),
+            ...((Array.isArray(after.assignedStaffDetails) ? after.assignedStaffDetails : [])
+                .map(staff => [staff.musicianId, after]))
+        ]);
+        const phoneForStaff = async musicianId =>
+            getAssignedStaffPhone(musicianId, staffDetails.get(musicianId) || after);
+        const [addedPhones, removedPhones] = await Promise.all([
+            Promise.all(addedIds.map(phoneForStaff)),
+            Promise.all(removedIds.map(phoneForStaff))
+        ]);
+
+        const addedQueued = addedPhones.length
+            ? await enqueueEventAssignmentPush(
+                event.id,
+                "assigned",
+                addedPhones,
+                "נקבעה לך הופעה",
+                `נוספת לשיבוץ הופעה ${eventDetails}`
+            )
+            : 0;
+        const removedQueued = removedPhones.length
+            ? await enqueueEventAssignmentPush(
+                event.id,
+                "unassigned",
+                removedPhones,
+                "עדכון שיבוץ הופעה",
+                `הוסרת משיבוץ ההופעה ${eventDetails}`
+            )
+            : 0;
+
+        logger.info("Staff assignment notifications queued", {
+            eventId: event.params.eventId,
+            addedStaffCount: addedIds.length,
+            removedStaffCount: removedIds.length,
+            queuedPushCount: addedQueued + removedQueued
+        });
+    }
+);
 
 exports.notifyBranchManagerOfSingerChange = onDocumentWritten(
     { document: "events/{eventId}", retry: true },

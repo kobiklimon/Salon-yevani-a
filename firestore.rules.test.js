@@ -13,6 +13,7 @@ const {
     doc,
     getDoc,
     getDocs,
+    orderBy,
     query,
     setDoc,
     updateDoc,
@@ -168,6 +169,40 @@ test("verified staff can read only their own profile, schedule, and availability
         userPhone: fixture.staff.phone,
         status: "pending"
     }));
+});
+
+test("staff can query only their own audit history, including when it is empty", async () => {
+    const db = accountContext(fixture.staff);
+
+    await assertSucceeds(getDocs(query(
+        collection(db, "audit_logs"),
+        where("userPhone", "==", fixture.staff.phone),
+        orderBy("timestamp", "desc")
+    )));
+    await assertFails(getDocs(query(
+        collection(db, "audit_logs"),
+        orderBy("timestamp", "desc")
+    )));
+
+    await testEnvironment.withSecurityRulesDisabled(async context => {
+        const adminDb = context.firestore();
+        await setDoc(doc(adminDb, "audit_logs", "staff-history"), {
+            userPhone: fixture.staff.phone,
+            timestamp: new Date()
+        });
+        await setDoc(doc(adminDb, "audit_logs", "other-history"), {
+            userPhone: fixture.otherStaff.phone,
+            timestamp: new Date()
+        });
+    });
+
+    const ownHistory = await assertSucceeds(getDocs(query(
+        collection(db, "audit_logs"),
+        where("userPhone", "==", fixture.staff.phone),
+        orderBy("timestamp", "desc")
+    )));
+    assert.equal(ownHistory.size, 1);
+    assert.equal(ownHistory.docs[0].id, "staff-history");
 });
 
 test("staff can request cancellation only for an event they are assigned to", async () => {
