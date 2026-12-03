@@ -234,7 +234,8 @@
                 notificationsTitle: "🔔 התראות ובקשות",
                 enablePushNotifications: "🔔 הפעלת התראות פוש במכשיר זה",
                 pushNotificationsEnabled: "התראות הפוש הופעלו במכשיר זה.",
-                pushNotificationsDenied: "ההתראות לא אושרו. יש לאפשר אותן בהגדרות הדפדפן.",
+                pushNotificationsDenied: "ההרשאה להתראות חסומה בדפדפן, ולכן אי אפשר להפעיל אותה מתוך האתר. יש לאפשר התראות עבור kobiklimon.github.io בהגדרות הדפדפן ואז ללחוץ שוב. אם האתר נפתח מתוך אפליקציה אחרת, פתחו אותו ישירות בדפדפן.",
+                pushNotificationsIosInstallRequired: "ב-iPhone וב-iPad, התראות לאתר פועלות רק כשהוא נוסף למסך הבית. פתחו את האתר ב-Safari, לחצו על שיתוף > הוסף למסך הבית, פתחו אותו מהסמל החדש ואז לחצו כאן שוב.",
                 pushNotificationsUnsupported: "הדפדפן או האתר אינם תומכים בהתראות פוש. יש להשתמש באתר HTTPS בדפדפן נתמך.",
                 noNotifications: "אין התראות חדשות.",
                 notificationPasswordResetTitle: "🔑 בקשת איפוס סיסמה",
@@ -431,7 +432,8 @@
                 notificationsTitle: "🔔 Notifications & Requests",
                 enablePushNotifications: "🔔 Enable push notifications on this device",
                 pushNotificationsEnabled: "Push notifications are enabled on this device.",
-                pushNotificationsDenied: "Notifications were not allowed. Enable them in browser settings.",
+                pushNotificationsDenied: "Notifications are blocked by the browser and cannot be enabled from the site. Allow notifications for kobiklimon.github.io in your browser settings, then try again. If the site opened inside another app, open it directly in your browser.",
+                pushNotificationsIosInstallRequired: "On iPhone and iPad, website notifications work only after adding the site to your Home Screen. Open it in Safari, tap Share > Add to Home Screen, launch it from the new icon, then tap here again.",
                 pushNotificationsUnsupported: "Push notifications are unavailable. Use the site over HTTPS in a supported browser.",
                 noNotifications: "No new notifications.",
                 notificationPasswordResetTitle: "🔑 Password reset request",
@@ -624,7 +626,8 @@
                 notificationsTitle: "🔔 Ειδοποιήσεις & Αιτήματα",
                 enablePushNotifications: "🔔 Ενεργοποίηση ειδοποιήσεων σε αυτή τη συσκευή",
                 pushNotificationsEnabled: "Οι ειδοποιήσεις ενεργοποιήθηκαν σε αυτή τη συσκευή.",
-                pushNotificationsDenied: "Δεν επιτράπηκαν οι ειδοποιήσεις. Ενεργοποιήστε τις από τις ρυθμίσεις του προγράμματος περιήγησης.",
+                pushNotificationsDenied: "Οι ειδοποιήσεις έχουν αποκλειστεί από το πρόγραμμα περιήγησης και δεν μπορούν να ενεργοποιηθούν από τον ιστότοπο. Επιτρέψτε τις ειδοποιήσεις για το kobiklimon.github.io στις ρυθμίσεις του προγράμματος περιήγησης και δοκιμάστε ξανά.",
+                pushNotificationsIosInstallRequired: "Σε iPhone και iPad, οι ειδοποιήσεις ιστότοπου λειτουργούν μόνο αφού προστεθεί στην Αρχική οθόνη. Ανοίξτε τον ιστότοπο στο Safari, πατήστε Κοινή χρήση > Προσθήκη στην Αρχική οθόνη, ανοίξτε τον από το νέο εικονίδιο και πατήστε ξανά εδώ.",
                 pushNotificationsUnsupported: "Οι ειδοποιήσεις δεν είναι διαθέσιμες. Ανοίξτε τον ιστότοπο μέσω HTTPS σε υποστηριζόμενο πρόγραμμα περιήγησης.",
                 noNotifications: "Δεν υπάρχουν νέες ειδοποιήσεις.",
                 notificationPasswordResetTitle: "🔑 Αίτημα επαναφοράς κωδικού",
@@ -996,6 +999,16 @@
             }
         }
 
+        function isIosDevice() {
+            return /iPad|iPhone|iPod/.test(navigator.userAgent)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        }
+
+        function isInstalledWebApp() {
+            return window.matchMedia('(display-mode: standalone)').matches
+                || navigator.standalone === true;
+        }
+
         async function initPushToken(userId, requestPermission = false) {
             if (!('serviceWorker' in navigator) || !('Notification' in window)) {
                 pushNotificationsEnabledOnDevice = false;
@@ -1006,6 +1019,12 @@
             }
 
             try {
+                if (requestPermission && isIosDevice() && !isInstalledWebApp()) {
+                    alert(i18n[currentLang].pushNotificationsIosInstallRequired);
+                    pushNotificationsEnabledOnDevice = false;
+                    return false;
+                }
+
                 if (!firebaseVapidKey || firebaseVapidKey.includes('...')) {
                     throw new Error("יש להגדיר מפתח VAPID ציבורי של Firebase לפני הפעלת התראות פוש.");
                 }
