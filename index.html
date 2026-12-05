@@ -135,7 +135,7 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword, setPersistence, inMemoryPersistence, RecaptchaVerifier, signInWithPhoneNumber, signInWithCredential, PhoneAuthProvider, deleteUser, getIdTokenResult } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
         import { getFirestore, collection, addDoc, getDocs, getDoc, doc, setDoc, updateDoc, query, where, deleteDoc, onSnapshot, orderBy, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-        import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js";
+        import { getMessaging, getToken, deleteToken, onMessage } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js";
         import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
 
         const firebaseConfig = {
@@ -1044,6 +1044,11 @@
                 if (!registration.active) {
                     throw new Error("Service Worker של ההתראות עדיין אינו פעיל. יש לנסות שוב בעוד רגע.");
                 }
+                const pushTokenRef = doc(db, "push_tokens", userId);
+                const savedPushToken = await getDoc(pushTokenRef);
+                if (!savedPushToken.exists()) {
+                    await deleteToken(messaging);
+                }
                 const currentToken = await getToken(messaging, {
                     serviceWorkerRegistration: registration,
                     vapidKey: firebaseVapidKey
@@ -1052,7 +1057,7 @@
                     throw new Error("Firebase לא החזיר טוקן להתראות עבור הדפדפן.");
                 }
 
-                await setDoc(doc(db, "push_tokens", userId), {
+                await setDoc(pushTokenRef, {
                     token: currentToken,
                     userPhone: currentUserPhone,
                     userName: currentUserName,

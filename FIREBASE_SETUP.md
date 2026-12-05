@@ -1,6 +1,6 @@
 # Firebase setup
 
-The app already writes push jobs to the `pending_pushes` collection. The Cloud Function in the project-root `index.js` sends each new job through Firebase Cloud Messaging and removes it after delivery. Invalid device tokens are removed from `push_tokens`; transient delivery errors are retried by Cloud Functions.
+The app already writes push jobs to the `pending_pushes` collection. The Cloud Function in the project-root `index.js` sends each new job through Firebase Cloud Messaging and removes it after delivery. Invalid device tokens are removed from `push_tokens`; when the app is opened again, it refreshes a missing local token before registering it. Transient delivery errors are retried by Cloud Functions.
 
 Cloud Functions are configured with `"source": "."` in `firebase.json`, and `package.json` points to the root `index.js`. A separate `functions/` directory is not required. Updating the files on GitHub does not by itself deploy Cloud Functions; deploy them separately with the Firebase CLI as described below. An `internal` callable error means the deployed function encountered a server-side failure, not that the app could not find a `functions/` folder. Check the Firebase Functions logs for the operation and error code shown in the app.
 

@@ -1345,7 +1345,7 @@ exports.resetUserPassword = onCall(async request => {
 });
 
 exports.deliverPendingPush = onDocumentCreated(
-    { document: "pending_pushes/{pushId}", retry: true },
+    { document: "pending_pushes/{pushId}", region: "europe-west3", retry: true },
     async event => {
         const pushRef = event.data.ref;
         const pushData = event.data.data();
@@ -1372,24 +1372,34 @@ exports.deliverPendingPush = onDocumentCreated(
             await pushRef.delete();
             logger.info("Pending push delivered", { pushId: event.params.pushId });
         } catch (error) {
-            if (["messaging/invalid-registration-token", "messaging/registration-token-not-registered"].includes(error.code)) {
+            const errorCode = String(error.code || "unknown");
+            const errorMessage = String(error.message || error);
+            const isInvalidToken =
+                ["messaging/invalid-registration-token", "messaging/registration-token-not-registered"].includes(errorCode) ||
+                (errorCode === "messaging/invalid-argument" && /registration token/i.test(errorMessage));
+
+            if (isInvalidToken) {
                 const tokenDocs = await db.collection("push_tokens").where("token", "==", token).get();
                 const batch = db.batch();
                 tokenDocs.docs.forEach(tokenDoc => batch.delete(tokenDoc.ref));
                 batch.delete(pushRef);
                 await batch.commit();
-                logger.warn("Removed an invalid FCM token", { pushId: event.params.pushId });
+                logger.warn("Removed an invalid FCM token", {
+                    pushId: event.params.pushId,
+                    errorCode
+                });
                 return;
             }
 
             await pushRef.set({
                 deliveryAttempts: FieldValue.increment(1),
-                lastDeliveryError: String(error.message || error),
+                lastDeliveryError: errorMessage,
                 lastDeliveryErrorAt: FieldValue.serverTimestamp()
             }, { merge: true });
             logger.error("Pending push delivery failed; retrying", {
                 pushId: event.params.pushId,
-                error: String(error.message || error)
+                errorCode,
+                error: errorMessage
             });
             throw error;
         }
