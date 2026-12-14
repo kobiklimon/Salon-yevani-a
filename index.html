@@ -133,7 +133,7 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword, setPersistence, inMemoryPersistence, RecaptchaVerifier, signInWithPhoneNumber, signInWithCredential, PhoneAuthProvider, deleteUser, getIdTokenResult } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword, EmailAuthProvider, reauthenticateWithCredential, setPersistence, inMemoryPersistence, RecaptchaVerifier, signInWithPhoneNumber, signInWithCredential, PhoneAuthProvider, deleteUser, getIdTokenResult } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
         import { getFirestore, collection, addDoc, getDocs, getDoc, doc, setDoc, updateDoc, query, where, deleteDoc, onSnapshot, orderBy, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
         import { getMessaging, getToken, deleteToken, onMessage } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js";
         import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
@@ -181,6 +181,22 @@
                 confirmPasswordPlaceholder: "הקלד/י שוב את הסיסמה",
                 passwordRules: "הסיסמה חייבת להכיל לפחות 8 תווים, אות גדולה ואות קטנה באנגלית, מספר וסימן (לא רווח).",
                 passwordMismatch: "הסיסמאות אינן תואמות. יש להקליד את אותה סיסמה בשני השדות.",
+                changePasswordBtn: "🔑 שינוי סיסמה",
+                changePasswordTitle: "🔐 שינוי סיסמה",
+                currentPasswordLabel: "סיסמה נוכחית:",
+                newPasswordLabel: "סיסמה חדשה:",
+                confirmNewPasswordLabel: "אימות סיסמה חדשה:",
+                currentPasswordPlaceholder: "הקלד/י את הסיסמה הנוכחית",
+                newPasswordPlaceholder: "הקלד/י סיסמה חדשה",
+                confirmNewPasswordPlaceholder: "הקלד/י שוב את הסיסמה החדשה",
+                updatePasswordBtn: "עדכן סיסמה",
+                cancelBtn: "ביטול",
+                passwordSameAsCurrent: "הסיסמה החדשה חייבת להיות שונה מהסיסמה הנוכחית.",
+                passwordChangeSuccess: "הסיסמה עודכנה בהצלחה.",
+                passwordChangeWrongCurrent: "הסיסמה הנוכחית שגויה. בדוק/י אותה ונסה/י שוב.",
+                passwordChangeNetwork: "לא ניתן להתחבר לשרת. בדוק/י את החיבור ונסה/י שוב.",
+                passwordChangeFailed: "לא ניתן לשנות את הסיסמה כרגע. נסה/י שוב מאוחר יותר.",
+                passwordChangeLoginRequired: "יש להתחבר מחדש כדי לשנות את הסיסמה.",
                 passwordMinLength: "לפחות 8 תווים",
                 passwordUppercase: "אות גדולה באנגלית",
                 passwordLowercase: "אות קטנה באנגלית",
@@ -310,6 +326,7 @@
                 auditActions: {
                     "כשל בהתחברות": "כשל בהתחברות",
                     "החלפת סיסמה זמנית": "החלפת סיסמה זמנית",
+                    "שינוי סיסמה": "שינוי סיסמה",
                     "מחיקת הודעת תפוצה": "מחיקת הודעה כללית",
                     "שליחת הודעת פוש": "שליחת הודעת פוש",
                     "בקשת איפוס סיסמה": "בקשת איפוס סיסמה",
@@ -333,6 +350,7 @@
                     loginSuccess: "המשתמש התחבר בהצלחה למערכת",
                     logout: "המשתמש התנתק מהמערכת",
                     temporaryPasswordChanged: "המשתמש עדכן בהצלחה סיסמה קבועה חדשה",
+                    passwordChanged: "המשתמש שינה את סיסמתו",
                     broadcastDeleted: "ההודעה הכללית נמחקה והוסרה מתצוגת המשתמשים",
                     backupCreated: "קובץ גיבוי מלא של הנתונים (JSON) הורד",
                     systemReset: "בוצע איפוס מלא ונמחקו נתוני המערכת",
@@ -382,6 +400,22 @@
                 confirmPasswordPlaceholder: "Re-enter password",
                 passwordRules: "Use at least 8 characters, including an uppercase English letter, a lowercase English letter, a number, and a symbol (not a space).",
                 passwordMismatch: "The passwords do not match. Enter the same password in both fields.",
+                changePasswordBtn: "🔑 Change password",
+                changePasswordTitle: "🔐 Change password",
+                currentPasswordLabel: "Current password:",
+                newPasswordLabel: "New password:",
+                confirmNewPasswordLabel: "Confirm new password:",
+                currentPasswordPlaceholder: "Enter your current password",
+                newPasswordPlaceholder: "Enter a new password",
+                confirmNewPasswordPlaceholder: "Enter the new password again",
+                updatePasswordBtn: "Update password",
+                cancelBtn: "Cancel",
+                passwordSameAsCurrent: "The new password must be different from the current password.",
+                passwordChangeSuccess: "Your password was updated successfully.",
+                passwordChangeWrongCurrent: "The current password is incorrect. Check it and try again.",
+                passwordChangeNetwork: "Could not connect to the server. Check your connection and try again.",
+                passwordChangeFailed: "Could not change the password right now. Try again later.",
+                passwordChangeLoginRequired: "Sign in again before changing your password.",
                 passwordMinLength: "At least 8 characters",
                 passwordUppercase: "An uppercase English letter",
                 passwordLowercase: "A lowercase English letter",
@@ -511,6 +545,7 @@
                 auditActions: {
                     "כשל בהתחברות": "Login failed",
                     "החלפת סיסמה זמנית": "Temporary password changed",
+                    "שינוי סיסמה": "Password changed",
                     "מחיקת הודעת תפוצה": "Broadcast deleted",
                     "שליחת הודעת פוש": "Push notification sent",
                     "בקשת איפוס סיסמה": "Password reset requested",
@@ -534,6 +569,7 @@
                     loginSuccess: "User successfully logged into the system",
                     logout: "User logged out of the system",
                     temporaryPasswordChanged: "User successfully set a new permanent password",
+                    passwordChanged: "User changed their password",
                     broadcastDeleted: "The broadcast was deleted and removed from users' view",
                     backupCreated: "A full JSON data backup was downloaded",
                     systemReset: "The system was fully reset and its data deleted",
@@ -583,6 +619,22 @@
                 confirmPasswordPlaceholder: "Πληκτρολογήστε ξανά τον κωδικό",
                 passwordRules: "Χρησιμοποιήστε τουλάχιστον 8 χαρακτήρες, με ένα κεφαλαίο και ένα πεζό αγγλικό γράμμα, έναν αριθμό και ένα σύμβολο (όχι κενό).",
                 passwordMismatch: "Οι κωδικοί δεν ταιριάζουν. Πληκτρολογήστε τον ίδιο κωδικό και στα δύο πεδία.",
+                changePasswordBtn: "🔑 Αλλαγή κωδικού",
+                changePasswordTitle: "🔐 Αλλαγή κωδικού",
+                currentPasswordLabel: "Τρέχων κωδικός:",
+                newPasswordLabel: "Νέος κωδικός:",
+                confirmNewPasswordLabel: "Επιβεβαίωση νέου κωδικού:",
+                currentPasswordPlaceholder: "Πληκτρολογήστε τον τρέχοντα κωδικό",
+                newPasswordPlaceholder: "Πληκτρολογήστε νέο κωδικό",
+                confirmNewPasswordPlaceholder: "Πληκτρολογήστε ξανά τον νέο κωδικό",
+                updatePasswordBtn: "Ενημέρωση κωδικού",
+                cancelBtn: "Ακύρωση",
+                passwordSameAsCurrent: "Ο νέος κωδικός πρέπει να διαφέρει από τον τρέχοντα.",
+                passwordChangeSuccess: "Ο κωδικός ενημερώθηκε με επιτυχία.",
+                passwordChangeWrongCurrent: "Ο τρέχων κωδικός είναι λανθασμένος. Ελέγξτε τον και δοκιμάστε ξανά.",
+                passwordChangeNetwork: "Δεν ήταν δυνατή η σύνδεση με τον διακομιστή. Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.",
+                passwordChangeFailed: "Δεν ήταν δυνατή η αλλαγή του κωδικού τώρα. Δοκιμάστε ξανά αργότερα.",
+                passwordChangeLoginRequired: "Συνδεθείτε ξανά για να αλλάξετε τον κωδικό σας.",
                 passwordMinLength: "Τουλάχιστον 8 χαρακτήρες",
                 passwordUppercase: "Ένα κεφαλαίο αγγλικό γράμμα",
                 passwordLowercase: "Ένα πεζό αγγλικό γράμμα",
@@ -708,6 +760,7 @@
                 auditActions: {
                     "כשל בהתחברות": "Αποτυχία σύνδεσης",
                     "החלפת סיסמה זמנית": "Αλλαγή προσωρινού κωδικού",
+                    "שינוי סיסמה": "Αλλαγή κωδικού",
                     "מחיקת הודעת תפוצה": "Διαγραφή γενικής ανακοίνωσης",
                     "שליחת הודעת פוש": "Αποστολή ειδοποίησης push",
                     "בקשת איפוס סיסמה": "Αίτημα επαναφοράς κωδικού",
@@ -731,6 +784,7 @@
                     loginSuccess: "Ο χρήστης συνδέθηκε επιτυχώς στο σύστημα",
                     logout: "Ο χρήστης αποσυνδέθηκε από το σύστημα",
                     temporaryPasswordChanged: "Ο χρήστης όρισε νέο μόνιμο κωδικό",
+                    passwordChanged: "Ο χρήστης άλλαξε τον κωδικό του",
                     broadcastDeleted: "Η γενική ανακοίνωση διαγράφηκε από την προβολή των χρηστών",
                     backupCreated: "Λήφθηκε πλήρες αντίγραφο ασφαλείας δεδομένων JSON",
                     systemReset: "Το σύστημα επαναφέρθηκε πλήρως και τα δεδομένα διαγράφηκαν",
@@ -984,6 +1038,35 @@
                 button.title = label;
             });
         }
+
+        function closePasswordChangeForm() {
+            const form = document.getElementById('change-password-form');
+            if (!form) return;
+
+            form.reset();
+            form.classList.add('hidden');
+            document.getElementById('change-password-toggle')
+                ?.setAttribute('aria-expanded', 'false');
+            form.querySelectorAll('.password-visibility-toggle').forEach(button => {
+                const input = document.getElementById(button.dataset.target);
+                if (input) input.type = 'password';
+                button.setAttribute('aria-pressed', 'false');
+            });
+            updatePasswordVisibilityLabels();
+        }
+
+        window.togglePasswordChangeForm = () => {
+            const form = document.getElementById('change-password-form');
+            const button = document.getElementById('change-password-toggle');
+            if (!form || !button) return;
+
+            if (form.classList.contains('hidden')) {
+                form.classList.remove('hidden');
+                button.setAttribute('aria-expanded', 'true');
+            } else {
+                closePasswordChangeForm();
+            }
+        };
 
         function updateOnlineStatusBanner() {
             const banner = document.getElementById('offline-status-banner');
@@ -1452,6 +1535,7 @@
                 checkInvoiceReminder();
             } else {
                 activeAuthUid = null;
+                closePasswordChangeForm();
                 pushNotificationsEnabledOnDevice = false;
                 pushNotificationStateChecked = false;
                 document.getElementById('main-app').classList.add('hidden');
@@ -1698,6 +1782,56 @@
                 });
                 logAction("כשל בהתחברות", `ניסיון התחברות שנכשל עבור טלפון: ${phone}`, "אבטחה והתחברות", cleanedInputPhone, phone);
                 alert("שגיאה בהתחברות: מספר טלפון או סיסמה שגויים."); 
+            }
+        });
+
+        document.getElementById('change-password-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const t = i18n[currentLang];
+            const user = auth.currentUser;
+            const currentPassword = document.getElementById('current-password').value;
+            const newPassword = document.getElementById('new-password').value;
+            const confirmPassword = document.getElementById('confirm-new-password').value;
+
+            if (!user || !user.email) {
+                alert(t.passwordChangeLoginRequired);
+                return;
+            }
+            if (!navigator.onLine) {
+                alert(t.passwordChangeNetwork);
+                return;
+            }
+            if (newPassword === currentPassword) {
+                alert(t.passwordSameAsCurrent);
+                return;
+            }
+            if (newPassword !== confirmPassword) {
+                alert(t.passwordMismatch);
+                return;
+            }
+
+            const passwordError = validatePasswordRules(newPassword, t);
+            if (passwordError) {
+                alert(`${t.passwordRules}\n\n• ${passwordError}`);
+                return;
+            }
+
+            try {
+                const credential = EmailAuthProvider.credential(user.email, currentPassword);
+                await reauthenticateWithCredential(user, credential);
+                await updatePassword(user, newPassword);
+                logAction("שינוי סיסמה", "המשתמש שינה את סיסמתו", "אבטחה והתחברות");
+                closePasswordChangeForm();
+                alert(t.passwordChangeSuccess);
+            } catch (error) {
+                console.error("Could not change account password:", error);
+                if (["auth/invalid-credential", "auth/wrong-password"].includes(error.code)) {
+                    alert(t.passwordChangeWrongCurrent);
+                } else if (error.code === "auth/network-request-failed") {
+                    alert(t.passwordChangeNetwork);
+                } else {
+                    alert(t.passwordChangeFailed);
+                }
             }
         });
 
@@ -4088,6 +4222,37 @@
                     <button type="button" class="btn-secondary" onclick="toggleThemeMode()" style="width:auto; padding:4px 8px; font-size:0.75rem;" data-i18n="themeBtn">🌓 תצוגה</button>
                     <button type="button" id="logout-btn" class="btn-danger" style="width:auto; padding:4px 10px; font-size:0.8rem;" data-i18n="logout">התנתק</button>
                 </div>
+            </div>
+
+            <div class="card" style="padding:8px; margin-bottom:12px;">
+                <button type="button" id="change-password-toggle" class="btn-secondary" onclick="togglePasswordChangeForm()" aria-expanded="false" aria-controls="change-password-form" style="width:auto; margin:0;" data-i18n="changePasswordBtn">🔑 שינוי סיסמה</button>
+                <form id="change-password-form" class="hidden" style="margin-top:12px;" autocomplete="off">
+                    <h3 style="color:var(--accent-gold); margin-bottom:10px;" data-i18n="changePasswordTitle">🔐 שינוי סיסמה</h3>
+                    <label for="current-password" data-i18n="currentPasswordLabel">סיסמה נוכחית:</label>
+                    <div class="password-field-wrap">
+                        <input type="password" id="current-password" required autocomplete="current-password" data-i18n-placeholder="currentPasswordPlaceholder" placeholder="הקלד/י את הסיסמה הנוכחית">
+                        <button type="button" class="password-visibility-toggle" data-target="current-password" aria-label="הצג סיסמה" title="הצג סיסמה" aria-pressed="false" onclick="togglePasswordVisibility('current-password', this)">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle><path class="eye-slash" d="m3 3 18 18"></path></svg>
+                        </button>
+                    </div>
+                    <label for="new-password" data-i18n="newPasswordLabel">סיסמה חדשה:</label>
+                    <div class="password-field-wrap">
+                        <input type="password" id="new-password" required autocomplete="new-password" data-i18n-placeholder="newPasswordPlaceholder" placeholder="הקלד/י סיסמה חדשה">
+                        <button type="button" class="password-visibility-toggle" data-target="new-password" aria-label="הצג סיסמה" title="הצג סיסמה" aria-pressed="false" onclick="togglePasswordVisibility('new-password', this)">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle><path class="eye-slash" d="m3 3 18 18"></path></svg>
+                        </button>
+                    </div>
+                    <label for="confirm-new-password" data-i18n="confirmNewPasswordLabel">אימות סיסמה חדשה:</label>
+                    <div class="password-field-wrap">
+                        <input type="password" id="confirm-new-password" required autocomplete="new-password" data-i18n-placeholder="confirmNewPasswordPlaceholder" placeholder="הקלד/י שוב את הסיסמה החדשה">
+                        <button type="button" class="password-visibility-toggle" data-target="confirm-new-password" aria-label="הצג סיסמה" title="הצג סיסמה" aria-pressed="false" onclick="togglePasswordVisibility('confirm-new-password', this)">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle><path class="eye-slash" d="m3 3 18 18"></path></svg>
+                        </button>
+                    </div>
+                    <p class="password-rules" data-i18n="passwordRules">הסיסמה חייבת להכיל לפחות 8 תווים, אות גדולה ואות קטנה באנגלית, מספר וסימן (לא רווח).</p>
+                    <button type="submit" class="btn-success" data-i18n="updatePasswordBtn">עדכן סיסמה</button>
+                    <button type="button" class="btn-secondary" onclick="togglePasswordChangeForm()" data-i18n="cancelBtn">ביטול</button>
+                </form>
             </div>
 
             <div id="invoice-reminder-banner" class="hidden" role="status" aria-live="polite">
