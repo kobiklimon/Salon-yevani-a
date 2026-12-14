@@ -271,6 +271,7 @@ test("system admins can manage branches and events but cannot write server-owned
         managerPhone: fixture.manager.phone,
         color: "#123456"
     }));
+    await assertFails(deleteDoc(doc(db, "branches", "branch-a")));
     await assertSucceeds(updateDoc(doc(db, "events", "event-staff"), {
         time: "21:00"
     }));
@@ -310,5 +311,38 @@ test("only the owner can change system settings", async () => {
     }));
     await assertFails(setDoc(doc(adminDb, "settings", "system_status"), {
         isLocked: true
+    }));
+});
+
+test("system lockdown blocks every non-owner while preserving owner control", async () => {
+    await testEnvironment.withSecurityRulesDisabled(async context => {
+        await setDoc(doc(context.firestore(), "settings", "system_status"), {
+            isLocked: true
+        });
+    });
+
+    const unauthenticatedDb = testEnvironment.unauthenticatedContext().firestore();
+    const staffDb = accountContext(fixture.staff);
+    const adminDb = accountContext(fixture.admin, { admin: true });
+    const claimedSuperOwnerDb = accountContext(fixture.admin, { superOwner: true });
+    const ownerDb = accountContext(fixture.owner, {
+        superOwner: true,
+        email: "user_0547771121@salonyevani.local"
+    });
+
+    await assertSucceeds(getDoc(doc(unauthenticatedDb, "settings", "system_status")));
+    await assertFails(getDoc(doc(staffDb, "users", fixture.staff.uid)));
+    await assertFails(getDoc(doc(staffDb, "events", "event-staff")));
+    await assertFails(getDocs(collection(adminDb, "events")));
+    await assertFails(getDocs(collection(claimedSuperOwnerDb, "events")));
+    await assertFails(updateDoc(doc(adminDb, "events", "event-staff"), {
+        time: "22:00"
+    }));
+    await assertFails(setDoc(doc(claimedSuperOwnerDb, "settings", "system_status"), {
+        isLocked: false
+    }));
+    await assertSucceeds(getDoc(doc(ownerDb, "events", "event-staff")));
+    await assertSucceeds(setDoc(doc(ownerDb, "settings", "system_status"), {
+        isLocked: false
     }));
 });

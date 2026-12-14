@@ -23,7 +23,28 @@ function getTodayInJerusalem() {
     return `${dateValues.year}-${dateValues.month}-${dateValues.day}`;
 }
 
-exports.setStaffAdminRole = onCall(async request => {
+function isSystemOwnerRequest(request) {
+    const callerEmail = String(request.auth?.token.email || "").toLowerCase();
+    return callerEmail === `user_${SUPER_OWNER_PHONE}@salonyevani.local`;
+}
+
+async function assertSystemUnlocked(request) {
+    if (isSystemOwnerRequest(request)) return;
+
+    const statusSnapshot = await db.collection("settings").doc("system_status").get();
+    if (statusSnapshot.exists && statusSnapshot.data().isLocked === true) {
+        throw new HttpsError("permission-denied", "המערכת נעולה כעת. הגישה תתאפשר לאחר שבעל המערכת ישחרר את הנעילה.");
+    }
+}
+
+function onCallWithSystemAccess(handler) {
+    return onCall(async request => {
+        await assertSystemUnlocked(request);
+        return handler(request);
+    });
+}
+
+exports.setStaffAdminRole = onCallWithSystemAccess(async request => {
     let operation = "אימות בעל המערכת";
     try {
         if (!request.auth) {
@@ -189,7 +210,7 @@ async function enqueuePushNotifications(phones, title, body, tabTarget = "notifs
     return tokenValues.length;
 }
 
-async function enqueueEventAssignmentPush(eventId, changeType, phones, title, body) {
+async function enqueueEventAssignmentPush(eventId, sourceEventId, changeType, phones, title, body) {
     const normalizedPhones = new Set(phones.map(normalizePhone).filter(Boolean));
     if (!normalizedPhones.size) return 0;
 
@@ -205,7 +226,7 @@ async function enqueueEventAssignmentPush(eventId, changeType, phones, title, bo
     if (!tokens.size) return 0;
 
     const notificationKey = createHash("sha256")
-        .update(`${eventId}:${changeType}`)
+        .update(`${eventId}:${sourceEventId}:${changeType}`)
         .digest("hex");
     const markerRef = db.collection("push_notification_events").doc(notificationKey);
     return db.runTransaction(async transaction => {
@@ -274,7 +295,7 @@ async function verifyPhoneProof(request, phoneVerificationIdToken) {
     return accountPhone;
 }
 
-exports.completeStaffRegistration = onCall(async request => {
+exports.completeStaffRegistration = onCallWithSystemAccess(async request => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "יש להתחבר כדי להשלים הרשמה.");
     }
@@ -372,7 +393,7 @@ exports.completeStaffRegistration = onCall(async request => {
     }
 });
 
-exports.verifyPhoneForAccount = onCall(async request => {
+exports.verifyPhoneForAccount = onCallWithSystemAccess(async request => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "יש להתחבר כדי לאמת את מספר הטלפון.");
     }
@@ -410,7 +431,7 @@ exports.verifyPhoneForAccount = onCall(async request => {
     return { phoneVerified: true };
 });
 
-exports.getBranchDirectory = onCall(async request => {
+exports.getBranchDirectory = onCallWithSystemAccess(async request => {
     if (!request.auth || request.auth.token.phoneVerified !== true) {
         throw new HttpsError("unauthenticated", "יש להתחבר ולאמת את מספר הטלפון.");
     }
@@ -445,7 +466,7 @@ exports.getBranchDirectory = onCall(async request => {
     };
 });
 
-exports.submitPasswordResetRequest = onCall(async request => {
+exports.submitPasswordResetRequest = onCallWithSystemAccess(async request => {
     const phone = normalizePhone(request.data?.phone);
     if (!/^05\d{8}$/.test(phone)) {
         throw new HttpsError("invalid-argument", "יש להזין מספר טלפון נייד תקין.");
@@ -500,7 +521,7 @@ exports.submitPasswordResetRequest = onCall(async request => {
     return { requestId: requestRef.id };
 });
 
-exports.notifyAdminsOfCancellationRequest = onCall(async request => {
+exports.notifyAdminsOfCancellationRequest = onCallWithSystemAccess(async request => {
     const phone = getVerifiedAccountPhone(request);
     if (!phone) {
         throw new HttpsError("unauthenticated", "יש להתחבר ולאמת את מספר הטלפון.");
@@ -530,7 +551,7 @@ exports.notifyAdminsOfCancellationRequest = onCall(async request => {
     return { queued };
 });
 
-exports.sendBroadcastPush = onCall(async request => {
+exports.sendBroadcastPush = onCallWithSystemAccess(async request => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "יש להתחבר כדי לשלוח הודעה.");
     }
@@ -565,7 +586,49 @@ exports.sendBroadcastPush = onCall(async request => {
     return { queued: tokens.length };
 });
 
-exports.resetApplicationData = onCall(async request => {
+exports.deleteBranch = onCallWithSystemAccess(async request => {
+    if (!request.auth) {
+        throw new HttpsError("unauthenticated", "יש להתחבר כדי למחוק סניף.");
+    }
+    const callerEmail = String(request.auth.token.email || "").toLowerCase();
+    const isSuperOwner = callerEmail === `user_${SUPER_OWNER_PHONE}@salonyevani.local`;
+    if (!isSuperOwner && request.auth.token.admin !== true &&
+        request.auth.token.superOwner !== true) {
+        throw new HttpsError("permission-denied", "מחיקת סניף זמינה למנהלי מערכת בלבד.");
+    }
+
+    const branchId = request.data?.branchId;
+    if (typeof branchId !== "string" || !branchId.trim()) {
+        throw new HttpsError("invalid-argument", "מזהה הסניף אינו תקין.");
+    }
+
+    const branchRef = db.collection("branches").doc(branchId);
+    const branchEventsQuery = db.collection("events").where("branchId", "==", branchId);
+    const today = getTodayInJerusalem();
+    await db.runTransaction(async transaction => {
+        const branchSnapshot = await transaction.get(branchRef);
+        if (!branchSnapshot.exists) {
+            throw new HttpsError("not-found", "הסניף כבר אינו קיים.");
+        }
+
+        const branchEventsSnapshot = await transaction.get(branchEventsQuery);
+        const futureEvents = branchEventsSnapshot.docs.filter(eventDocument =>
+            String(eventDocument.data().date || "") >= today
+        );
+        if (futureEvents.length) {
+            throw new HttpsError(
+                "failed-precondition",
+                `לא ניתן למחוק את הסניף: יש בו ${futureEvents.length} הופעות עתידיות. יש למחוק כל הופעה בנפרד ואז לנסות שוב.`
+            );
+        }
+
+        transaction.delete(branchRef);
+    });
+
+    return { deleted: true };
+});
+
+exports.resetApplicationData = onCallWithSystemAccess(async request => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "יש להתחבר כדי לאפס את המערכת.");
     }
@@ -596,8 +659,11 @@ exports.resetApplicationData = onCall(async request => {
     const ownerProfileRef = db.collection("users").doc(ownerAuthUser.uid);
     const ownerProfileSnapshot = await ownerProfileRef.get();
     if (!ownerProfileSnapshot.exists ||
-        normalizePhone(ownerProfileSnapshot.data().phone) !== SUPER_OWNER_PHONE) {
-        throw new HttpsError("failed-precondition", "פרופיל בעל המערכת אינו תקין. האיפוס בוטל כדי למנוע נעילה מחוץ למערכת.");
+        normalizePhone(ownerProfileSnapshot.data().phone) !== SUPER_OWNER_PHONE ||
+        ownerProfileSnapshot.data().phoneVerified !== true ||
+        request.auth.token.phoneVerified !== true ||
+        normalizePhone(request.auth.token.verifiedPhone) !== SUPER_OWNER_PHONE) {
+        throw new HttpsError("failed-precondition", "חשבון בעל המערכת או אימות הטלפון שלו אינם תקינים. האיפוס בוטל כדי למנוע נעילה מחוץ למערכת.");
     }
 
     const musiciansSnapshot = await db.collection("musicians").get();
@@ -749,7 +815,7 @@ function validateReplacement(event, target, replacement, allEvents, unavailableP
     }
 }
 
-exports.approveCancellationRequest = onCall(async request => {
+exports.approveCancellationRequest = onCallWithSystemAccess(async request => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "יש להתחבר כדי לאשר בקשת ביטול.");
     }
@@ -912,7 +978,7 @@ async function enqueueResolutionPush(requestId, recipient, phone, title, body) {
     }
 }
 
-exports.rejectCancellationRequest = onCall(async request => {
+exports.rejectCancellationRequest = onCallWithSystemAccess(async request => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "יש להתחבר כדי לדחות בקשת ביטול.");
     }
@@ -961,7 +1027,7 @@ exports.rejectCancellationRequest = onCall(async request => {
     return { notificationQueued };
 });
 
-exports.updateStaffProfile = onCall(async request => {
+exports.updateStaffProfile = onCallWithSystemAccess(async request => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "יש להתחבר כדי לעדכן איש צוות.");
     }
@@ -1023,7 +1089,7 @@ exports.updateStaffProfile = onCall(async request => {
     return { musicianId, name: name.trim(), role, status };
 });
 
-exports.changeStaffContact = onCall(async request => {
+exports.changeStaffContact = onCallWithSystemAccess(async request => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "יש להתחבר כדי לשנות איש צוות.");
     }
@@ -1327,7 +1393,7 @@ function createTemporaryPassword() {
     return passwordCharacters.join("");
 }
 
-exports.resetUserPassword = onCall(async request => {
+exports.resetUserPassword = onCallWithSystemAccess(async request => {
     let operation = "אימות מנהל";
     let requestId = "";
     try {
@@ -1355,6 +1421,9 @@ exports.resetUserPassword = onCall(async request => {
         const requestedPhone = normalizePhone(resetRequestSnapshot.data().userPhone);
         if (!requestedPhone) {
             throw new HttpsError("failed-precondition", "לבקשה אין מספר טלפון תקין.");
+        }
+        if (requestedPhone === SUPER_OWNER_PHONE && !isSuperOwner) {
+            throw new HttpsError("permission-denied", "רק בעל המערכת יכול לאפס את סיסמתו.");
         }
 
         operation = "איתור חשבון המשתמש";
@@ -1589,6 +1658,7 @@ exports.notifyAssignedStaffOfEventChange = onDocumentWritten(
 
         const addedQueued = addedPhones.length
             ? await enqueueEventAssignmentPush(
+                event.params.eventId,
                 event.id,
                 "assigned",
                 addedPhones,
@@ -1598,6 +1668,7 @@ exports.notifyAssignedStaffOfEventChange = onDocumentWritten(
             : 0;
         const removedQueued = removedPhones.length
             ? await enqueueEventAssignmentPush(
+                event.params.eventId,
                 event.id,
                 "unassigned",
                 removedPhones,
@@ -1669,14 +1740,16 @@ exports.notifyBranchManagerOfSingerChange = onDocumentWritten(
         const addedNames = [...afterSingers.entries()]
             .filter(([musicianId]) => !beforeSingers.has(musicianId))
             .map(([, name]) => name);
-        const eventTime = String(event.time || "לא צוינה");
+        const eventTime = String(after.time || "לא צוינה");
         const description = `עדכון שיבוץ בסניף ${String(branch.name || "שלך")} בתאריך ${String(after.date || "לא צוין")} בשעה ${eventTime}.`;
         const changeLine = removedNames.length && addedNames.length
             ? `לא יופיעו: ${removedNames.join(", ")}. במקומם יופיעו: ${addedNames.join(", ")}.`
             : removedNames.length
                 ? `בוטל השיבוץ של: ${removedNames.join(", ")}.`
                 : `נוסף שיבוץ של: ${addedNames.join(", ")}.`;
-        const notificationId = `${event.params.eventId}_${event.time.replace(/[^0-9A-Za-z_-]/g, "_")}`;
+        const notificationId = `${event.params.eventId}_${createHash("sha256")
+            .update(event.id)
+            .digest("hex")}`;
         const batch = db.batch();
         managerTokens.forEach(pushSnapshot => {
             batch.set(db.collection("pending_pushes").doc(

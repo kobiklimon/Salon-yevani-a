@@ -56,6 +56,8 @@ The site must be served over HTTPS (or localhost during development), and `sw.js
 
 The browser may save its own push token, but password-reset requests, push queue writes, cancellation approval/rejection, and full system reset now go through callable functions. The Admin SDK in those functions bypasses Firestore Rules; callable authorization is therefore enforced in the function code.
 
+The system lockdown is enforced by both Firestore Rules and callable functions. While `settings/system_status.isLocked` is true, only the Firebase Authentication account whose email corresponds to `0547771121` may access application data or call protected functions. The lock-status document remains readable so the app can display the locked screen. Deploy the updated functions, website, and rules before enabling the lock. A device that is offline when the lock is turned on cannot receive the change immediately; data already downloaded or cached on a device cannot be remotely revoked.
+
 Deploy in stages so the existing site is not locked out while it still uses the old direct Firestore writes:
 
 ```sh

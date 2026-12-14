@@ -840,6 +840,7 @@
         let unsubscribeCancellationRequests = null;
         let unsubscribePasswordResetRequests = null;
         let unsubscribeBroadcast = null;
+        let unsubscribeSystemStatus = null;
         let userUnavailabilities = [];
         let selectedAvailabilityStaffId = '';
         let registrationConfirmationResult = null;
@@ -883,10 +884,13 @@
             })[character]);
         }
 
+        function isOwnerAuthUser(user = auth.currentUser) {
+            return String(user?.email || '').toLowerCase() ===
+                `user_${superOwnerPhone}@salonyevani.local`;
+        }
+
         function isAuthenticatedSuperOwner() {
-            return currentUserPhone === superOwnerPhone &&
-                String(auth.currentUser?.email || '').toLowerCase() ===
-                    `user_${superOwnerPhone}@salonyevani.local`;
+            return currentUserPhone === superOwnerPhone && isOwnerAuthUser();
         }
 
         function isSuperOwnerMusician(musician) {
@@ -1103,18 +1107,22 @@
             alert(`📢 הודעה חדשה:\n\n${payload.notification ? payload.notification.body : payload.data.message}`);
         });
 
-        async function checkSystemLockdownStatus() {
+        function showSystemLockedScreen() {
+            document.getElementById('auth-section').classList.add('hidden');
+            document.getElementById('main-app').classList.add('hidden');
+            document.getElementById('system-locked-screen').classList.remove('hidden');
+        }
+
+        async function checkSystemLockdownStatus(user = auth.currentUser) {
             try {
-                if (isAuthenticatedSuperOwner()) {
+                if (isOwnerAuthUser(user)) {
                     document.getElementById('system-locked-screen').classList.add('hidden');
                     return false;
                 }
 
                 const lockdownDoc = await getDoc(doc(db, "settings", "system_status"));
                 if (lockdownDoc.exists() && lockdownDoc.data().isLocked) {
-                    document.getElementById('auth-section').classList.add('hidden');
-                    document.getElementById('main-app').classList.add('hidden');
-                    document.getElementById('system-locked-screen').classList.remove('hidden');
+                    showSystemLockedScreen();
                     return true;
                 } else {
                     document.getElementById('system-locked-screen').classList.add('hidden');
@@ -1123,9 +1131,31 @@
             } catch (e) {
                 console.error("Could not verify system lockdown status:", e);
                 alert("לא ניתן לאמת אם המערכת נעולה. יש לבדוק את החיבור ולנסות שוב.");
-                await signOut(auth);
+                if (auth.currentUser) await signOut(auth);
+                else showSystemLockedScreen();
                 return true;
             }
+        }
+
+        function listenToSystemLockdownStatus(user = auth.currentUser) {
+            if (isOwnerAuthUser(user)) return;
+            if (unsubscribeSystemStatus) unsubscribeSystemStatus();
+
+            unsubscribeSystemStatus = onSnapshot(
+                doc(db, "settings", "system_status"),
+                snapshot => {
+                    if (snapshot.exists() && snapshot.data().isLocked === true) {
+                        showSystemLockedScreen();
+                        stopUserDataListeners();
+                    } else if (!document.getElementById('system-locked-screen').classList.contains('hidden')) {
+                        window.location.reload();
+                    }
+                },
+                error => {
+                    console.error("Could not monitor system lockdown status:", error);
+                    showSystemLockedScreen();
+                }
+            );
         }
 
         window.toggleSystemLockdown = async () => {
@@ -1349,6 +1379,13 @@
                     return;
                 }
 
+                const isLocked = await checkSystemLockdownStatus(user);
+                if (!isOwnerAuthUser(user)) listenToSystemLockdownStatus(user);
+                if (isLocked) {
+                    activeAuthUid = null;
+                    return;
+                }
+
                 const isActiveUser = await checkUserAdminStatus(user);
                 if (!isActiveUser) {
                     activeAuthUid = null;
@@ -1375,12 +1412,6 @@
                 isBranchManager ||= userManagedBranchIds.length > 0;
                 configureBranchManagerProfile();
                 configureUserTabs();
-
-                const isLocked = await checkSystemLockdownStatus();
-                if (isLocked) {
-                    activeAuthUid = null;
-                    return;
-                }
 
                 const userDocSnap = await getDoc(doc(db, "users", user.uid));
                 if (userDocSnap.exists() && userDocSnap.data().mustChangePassword) {
@@ -1423,19 +1454,29 @@
                 activeAuthUid = null;
                 pushNotificationsEnabledOnDevice = false;
                 pushNotificationStateChecked = false;
-                document.getElementById('auth-section').classList.remove('hidden');
                 document.getElementById('main-app').classList.add('hidden');
-                document.getElementById('system-locked-screen').classList.add('hidden');
+                const isLocked = await checkSystemLockdownStatus(null);
+                if (!isLocked) {
+                    document.getElementById('auth-section').classList.remove('hidden');
+                    document.getElementById('system-locked-screen').classList.add('hidden');
+                }
+                listenToSystemLockdownStatus(null);
             }
         });
 
-        function stopRealtimeListeners() {
+        function stopUserDataListeners() {
             if (unsubscribeCancellationRequests) unsubscribeCancellationRequests();
             if (unsubscribePasswordResetRequests) unsubscribePasswordResetRequests();
             if (unsubscribeBroadcast) unsubscribeBroadcast();
             unsubscribeCancellationRequests = null;
             unsubscribePasswordResetRequests = null;
             unsubscribeBroadcast = null;
+        }
+
+        function stopRealtimeListeners() {
+            stopUserDataListeners();
+            if (unsubscribeSystemStatus) unsubscribeSystemStatus();
+            unsubscribeSystemStatus = null;
         }
 
         function configureBranchManagerProfile() {
@@ -1533,6 +1574,10 @@
             const msg = input.value.trim();
             if (!msg) {
                 alert("נא להזין תוכן להודעה.");
+                return;
+            }
+            if (msg.length > 1000) {
+                alert("ההודעה ארוכה מדי. ניתן לשלוח עד 1,000 תווים.");
                 return;
             }
 
@@ -2531,13 +2576,18 @@
 
             const confirmVal = prompt(`כדי למחוק את סניף "${name}", הקלד את המילה: מחיקה`);
             if (confirmVal === "מחיקה") {
-                await deleteDoc(doc(db, "branches", id));
-                logAction("מחיקת סניף", `נמחק סניף: ${name}`, "ניהול סניפים וצוות");
-                await loadMusiciansData();
-                loadAdminData();
-                loadBranchesSelect();
-                loadCalendarView();
-                alert("הסניף נמחק בהצלחה!");
+                try {
+                    const deleteBranch = httpsCallable(functions, "deleteBranch");
+                    await deleteBranch({ branchId: id });
+                    await logAction("מחיקת סניף", `נמחק סניף: ${name}`, "ניהול סניפים וצוות");
+                    await loadMusiciansData();
+                    await loadAdminData();
+                    await loadBranchesSelect();
+                    await loadCalendarView();
+                    alert("הסניף נמחק בהצלחה!");
+                } catch (error) {
+                    alert("לא ניתן למחוק את הסניף: " + (error.message || error));
+                }
             } else {
                 alert("המחיקה בוטלה.");
             }
@@ -4099,7 +4149,7 @@
             <div id="tab-admin" class="tab-content hidden">
                 <div id="admin-broadcast-section" class="card hidden" style="border: 2px solid var(--accent-gold);">
                     <h3 style="color:var(--accent-gold); margin-bottom:8px;" data-i18n="broadcastTitle">📢 שליחת הודעת פוש בתפוצה כללית</h3>
-                    <textarea id="broadcast-text-input" rows="3" data-i18n-placeholder="broadcastPlaceholder" placeholder="הקלד הודעה לצוות..."></textarea>
+                    <textarea id="broadcast-text-input" rows="3" maxlength="1000" data-i18n-placeholder="broadcastPlaceholder" placeholder="הקלד הודעה לצוות..."></textarea>
                     <button type="button" class="btn-success" onclick="sendBroadcastMessage()" data-i18n="sendBroadcastBtn">🚀 שדר הודעת פוש</button>
                 </div>
 

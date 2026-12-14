@@ -15,7 +15,7 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    function phoneVerified() {
+    function verifiedPhoneIdentity() {
       return profileExists() &&
         request.auth.token.get('phoneVerified', false) == true &&
         request.auth.token.get('verifiedPhone', '') == profile().get('phone', '') &&
@@ -31,8 +31,21 @@ service cloud.firestore {
 
     function owner() {
       return signedIn() &&
-        (request.auth.token.get('superOwner', false) == true ||
-          request.auth.token.get('email', '') == 'user_0547771121@salonyevani.local');
+        request.auth.token.get('email', '') == 'user_0547771121@salonyevani.local';
+    }
+
+    function systemUnlocked() {
+      let statusPath = /databases/$(database)/documents/settings/system_status;
+      return !exists(statusPath) ||
+        get(statusPath).data.get('isLocked', false) != true;
+    }
+
+    function systemAccessAllowed() {
+      return owner() || systemUnlocked();
+    }
+
+    function phoneVerified() {
+      return verifiedPhoneIdentity() && systemAccessAllowed();
     }
 
     function staffId() {
@@ -125,7 +138,8 @@ service cloud.firestore {
     match /branches/{branchId} {
       allow get, list: if phoneVerified() &&
         (systemAdmin() || managesCurrentBranch());
-      allow create, update, delete: if phoneVerified() && systemAdmin();
+      allow create, update: if phoneVerified() && systemAdmin();
+      allow delete: if false;
     }
 
     match /events/{eventId} {
@@ -204,7 +218,10 @@ service cloud.firestore {
     }
 
     match /settings/{settingId} {
-      allow read: if phoneVerified();
+      allow get: if phoneVerified() ||
+        (settingId == "system_status" &&
+          (!signedIn() || verifiedPhoneIdentity() || owner()));
+      allow list: if phoneVerified();
       allow write: if phoneVerified() && owner();
     }
 
