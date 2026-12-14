@@ -227,6 +227,8 @@
                 reportLoading: "טוען נתוני דוח...",
                 reportNoEvents: "אין נתונים להצגה.",
                 filterMusicianLabel: "סינון לפי איש צוות / נגן:",
+                invoiceReminderTitle: "📄 תזכורת: הגשת חשבוניות וזמינות",
+                invoiceReminderMessage: "נא להגיש חשבוניות ולסמן תאריכים שבהם אינכם פנויים בחודש הבא.",
                 allMusicians: "כל אנשי הצוות",
                 filterBranchReportLabel: "סינון לפי סניף:",
                 generateReportBtn: "הפק דוח",
@@ -256,6 +258,7 @@
                 staffContactDeleteConfirm: "למחוק את איש הקשר ואת כל השיבוצים העתידיים שלו?",
                 staffContactDeactivated: "איש הצוות הוגדר כלא פעיל והשיבוצים העתידיים הוחלפו.",
                 staffContactDeleted: "איש הקשר נמחק והשיבוצים העתידיים הוחלפו.",
+                staffContactDeletedNoAssignments: "איש הקשר נמחק. לא היו לו שיבוצים עתידיים.",
                 authAccountDeleteWarning: " איש הקשר הוסר, אך לא ניתן היה למחוק את חשבון ההתחברות שלו. יש לפנות לתמיכה.",
                 actionLogin: "התחברות",
                 actionLogout: "התנתקות",
@@ -425,6 +428,8 @@
                 reportLoading: "Loading report data...",
                 reportNoEvents: "No data to display.",
                 filterMusicianLabel: "Filter by Staff / Musician:",
+                invoiceReminderTitle: "📄 Reminder: Submit invoices and update availability",
+                invoiceReminderMessage: "Please submit invoices and mark the dates you are unavailable next month.",
                 allMusicians: "All Staff Members",
                 filterBranchReportLabel: "Filter by Branch:",
                 generateReportBtn: "Generate Report",
@@ -454,6 +459,7 @@
                 staffContactDeleteConfirm: "Delete this contact and replace all of their future assignments?",
                 staffContactDeactivated: "Staff member deactivated and future assignments replaced.",
                 staffContactDeleted: "Contact deleted and future assignments replaced.",
+                staffContactDeletedNoAssignments: "Contact deleted. There were no future assignments.",
                 authAccountDeleteWarning: " The contact was removed, but their sign-in account could not be deleted. Contact support.",
                 actionLogin: "Login",
                 actionLogout: "Logout",
@@ -619,6 +625,8 @@
                 reportLoading: "Φόρτωση δεδομένων αναφοράς...",
                 reportNoEvents: "Δεν υπάρχουν δεδομένα για εμφάνιση.",
                 filterMusicianLabel: "Φίλτρο ανά μέλος / μουσικό:",
+                invoiceReminderTitle: "📄 Υπενθύμιση: Υποβολή τιμολογίων και διαθεσιμότητα",
+                invoiceReminderMessage: "Υποβάλετε τα τιμολόγια και σημειώστε τις ημερομηνίες που δεν είστε διαθέσιμοι τον επόμενο μήνα.",
                 allMusicians: "Όλα τα μέλη",
                 filterBranchReportLabel: "Φίλτρο ανά κατάστημα:",
                 generateReportBtn: "Έκδοση Αναφοράς",
@@ -648,6 +656,7 @@
                 staffContactDeleteConfirm: "Να διαγραφεί η επαφή και να αντικατασταθούν όλες οι μελλοντικές αναθέσεις;",
                 staffContactDeactivated: "Το μέλος απενεργοποιήθηκε και οι μελλοντικές αναθέσεις αντικαταστάθηκαν.",
                 staffContactDeleted: "Η επαφή διαγράφηκε και οι μελλοντικές αναθέσεις αντικαταστάθηκαν.",
+                staffContactDeletedNoAssignments: "Η επαφή διαγράφηκε. Δεν είχε μελλοντικές αναθέσεις.",
                 authAccountDeleteWarning: " Η επαφή αφαιρέθηκε, αλλά δεν ήταν δυνατή η διαγραφή του λογαριασμού σύνδεσης. Επικοινωνήστε με την υποστήριξη.",
                 actionLogin: "Σύνδεση",
                 actionLogout: "Αποσύνδεση",
@@ -774,6 +783,7 @@
             });
 
             applyTranslations();
+            checkInvoiceReminder();
             updatePasswordVisibilityLabels();
             configureBranchManagerProfile();
             if (document.getElementById('edit-branch-id').value) {
@@ -1253,17 +1263,24 @@
         }
 
         function checkInvoiceReminder() {
-            const today = new Date();
-            const day = today.getDate();
+            const dateParts = new Intl.DateTimeFormat("en-CA", {
+                timeZone: "Asia/Jerusalem",
+                day: "2-digit"
+            }).formatToParts(new Date());
+            const currentDay = dateParts.find(part => part.type === "day")?.value;
+            const banner = document.getElementById('invoice-reminder-banner');
+            if (!banner) return;
 
-            if (day === 13) {
-                document.getElementById('invoice-reminder-modal').classList.remove('hidden');
+            const reminderActive = currentDay >= "13" && currentDay <= "16";
+            banner.classList.toggle('hidden', !reminderActive);
+            if (reminderActive) {
+                const t = i18n[currentLang];
+                document.getElementById('invoice-reminder-title').textContent = t.invoiceReminderTitle;
+                document.getElementById('invoice-reminder-message').textContent = t.invoiceReminderMessage;
             }
         }
 
-        window.closeInvoiceModal = () => {
-            document.getElementById('invoice-reminder-modal').classList.add('hidden');
-        };
+        setInterval(checkInvoiceReminder, 60 * 1000);
 
         window.toggleThemeMode = () => {
             document.body.classList.toggle('light-mode');
@@ -2133,7 +2150,9 @@
                 const result = await changeContact(payload);
                 const t = i18n[currentLang];
                 const actionDescription = pending.action === 'delete'
-                    ? t.staffContactDeleted
+                    ? result.data.replacedEventCount === 0
+                        ? t.staffContactDeletedNoAssignments
+                        : t.staffContactDeleted
                     : t.staffContactDeactivated;
                 await logAction(
                     pending.action === 'delete' ? "מחיקת איש צוות" : "עדכון איש צוות",
@@ -2579,22 +2598,21 @@
                 return;
             }
 
-            const confirm1 = confirm("⚠️ אזהרה חמורה: פעולה זו תמחק את כל ההופעות, הסניפים ואנשי הצוות ממאגר המידע ב-Firebase לצמיתות! האם להמשיך?");
+            const confirm1 = confirm("⚠️ אזהרה חמורה: איפוס זה ימחק לצמיתות את כל נתוני האפליקציה ואת כל חשבונות המשתמשים, למעט חשבון בעל המערכת 0547771121 והפרופילים הדרושים לכניסה. כל שאר המשתמשים יצטרכו להירשם מחדש. להמשיך?");
             if (!confirm1) return;
 
-            const confirm2 = prompt("כדי לאמת את איפוס המערכת, הקלד את המילה: מאפס");
-            if (confirm2 !== "מאפס") {
-                alert("האיפוס בוטלה (המילה שהוקלדה שגויה).");
+            const confirm2 = prompt("לאישור סופי, הקלד את מספר הטלפון של בעל המערכת: 0547771121");
+            if (confirm2 !== "0547771121") {
+                alert("האיפוס בוטל (מספר הטלפון שהוקלד שגוי).");
                 return;
             }
 
             try {
-                alert("מבצע איפוס מוחלט, אנא המתן...");
+                alert("מוחק את נתוני המערכת וחשבונות המשתמשים, אנא המתן...");
                 const resetApplicationData = httpsCallable(functions, "resetApplicationData");
-                await resetApplicationData({ confirmation: confirm2 });
+                const result = await resetApplicationData({ confirmation: confirm2 });
 
-                logAction("אתחול מערכת", "בוצע איפוס מוחלט ומחיקת כל הנתונים במערכת", "כללי");
-                alert("✅ המערכת אופסה בהצלחה ונוקתה לחלוטין מנתונים!");
+                alert(`✅ האיפוס הושלם. חשבון 0547771121 נשמר; נמחקו ${result.data.deletedAuthUsers} חשבונות משתמש אחרים. ניתן להתחיל להזין נתוני אמת.`);
                 window.location.reload();
             } catch (err) {
                 alert("שגיאה באיפוס המערכת: " + err.message);
@@ -4022,6 +4040,12 @@
                 </div>
             </div>
 
+            <div id="invoice-reminder-banner" class="hidden" role="status" aria-live="polite">
+                <div class="broadcast-banner">
+                    <strong id="invoice-reminder-title" style="color:var(--accent-gold);"></strong><br>
+                    <span id="invoice-reminder-message"></span>
+                </div>
+            </div>
             <div id="broadcast-banner-container" class="hidden"></div>
 
             <div class="nav-tabs">
@@ -4164,12 +4188,6 @@
                 <hr style="margin:15px 0; border-color:#444;">
                 <h4>הופעות קיימות ביום זה:</h4>
                 <div id="existing-day-events"></div>
-            </div>
-
-            <div id="invoice-reminder-modal" class="card hidden" style="position:fixed; top:20%; left:10%; right:10%; z-index:2000; border:2px solid var(--accent-gold); background:#1e1e1e; padding:20px; text-align:center;">
-                <h3 style="color:var(--accent-gold); margin-bottom:10px;">📄 תזכורת להגשת חשבונות!</h3>
-                <p style="font-size:0.95rem; margin-bottom:15px;">נא להגיש חשבונות ולעדכן זמינות.</p>
-                <button type="button" class="btn-success" onclick="closeInvoiceModal()" style="padding:8px 20px;">הבנתי</button>
             </div>
 
         </div>

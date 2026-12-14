@@ -21,6 +21,10 @@ The migration script only fills in `isAdmin: false` on documents in the `musicia
 2. From the project root, run `node migrate-staff-admin-field.js` to preview how many documents are missing the field. This does not write any data.
 3. If the preview is as expected, run `node migrate-staff-admin-field.js --apply` to update the Firebase project `salon-yevani-a`.
 
+## Full application reset
+
+The owner-only reset action permanently deletes all Firebase Authentication accounts except the account for `0547771121`, and clears the app's Firestore data including events, branches, staff (except the owner's staff record), user profiles (except the owner profile), availability, requests, broadcasts, push tokens and queues, audit logs, password-reset data, and settings. It recreates `settings/system_status` as unlocked. All other users must register again. The action requires typing `0547771121` to confirm and cannot be undone. Export any data you need before using it. If the function reports a partial failure, check Cloud Functions logs before retrying.
+
 ## Deploy Firebase functions
 
 1. Install Node.js 20 and the Firebase CLI, then sign in with `firebase login`.

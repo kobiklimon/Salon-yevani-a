@@ -574,30 +574,132 @@ exports.resetApplicationData = onCall(async request => {
     if (!isSuperOwner && request.auth.token.superOwner !== true) {
         throw new HttpsError("permission-denied", "איפוס המערכת זמין לבעל המערכת בלבד.");
     }
-    if (request.data?.confirmation !== "מאפס") {
+    if (request.data?.confirmation !== SUPER_OWNER_PHONE) {
         throw new HttpsError("failed-precondition", "אישור איפוס המערכת אינו תקין.");
     }
 
-    const deletedCounts = {};
-    for (const collectionName of [
-        "events",
-        "musicians",
-        "branches",
-        "cancellation_requests",
-        "unavailabilities"
-    ]) {
+    let ownerAuthUser;
+    try {
+        ownerAuthUser = await getAuth().getUserByEmail(
+            `user_${SUPER_OWNER_PHONE}@salonyevani.local`
+        );
+    } catch (error) {
+        if (error.code === "auth/user-not-found") {
+            throw new HttpsError("failed-precondition", "לא נמצא חשבון בעל המערכת לשמירה. האיפוס בוטל.");
+        }
+        throw error;
+    }
+    if (ownerAuthUser.uid !== request.auth.uid) {
+        throw new HttpsError("permission-denied", "יש לבצע איפוס מתוך חשבון בעל המערכת.");
+    }
+
+    const ownerProfileRef = db.collection("users").doc(ownerAuthUser.uid);
+    const ownerProfileSnapshot = await ownerProfileRef.get();
+    if (!ownerProfileSnapshot.exists ||
+        normalizePhone(ownerProfileSnapshot.data().phone) !== SUPER_OWNER_PHONE) {
+        throw new HttpsError("failed-precondition", "פרופיל בעל המערכת אינו תקין. האיפוס בוטל כדי למנוע נעילה מחוץ למערכת.");
+    }
+
+    const musiciansSnapshot = await db.collection("musicians").get();
+    const ownerMusicians = musiciansSnapshot.docs.filter(musicianDocument =>
+        normalizePhone(musicianDocument.data().phone) === SUPER_OWNER_PHONE
+    );
+    if (ownerMusicians.length > 1) {
+        throw new HttpsError("failed-precondition", "נמצאו כמה רשומות צוות לבעל המערכת. האיפוס בוטל כדי למנוע מחיקה שגויה.");
+    }
+    const preservedMusicianIds = new Set(ownerMusicians.map(musicianDocument => musicianDocument.id));
+
+    const auth = getAuth();
+    const authUsers = [];
+    let pageToken;
+    do {
+        const page = await auth.listUsers(1000, pageToken);
+        authUsers.push(...page.users);
+        pageToken = page.pageToken;
+    } while (pageToken);
+
+    let deletedAuthUsers = 0;
+    for (const authUser of authUsers) {
+        if (authUser.uid === ownerAuthUser.uid) continue;
+        try {
+            await auth.deleteUser(authUser.uid);
+            deletedAuthUsers++;
+        } catch (error) {
+            logger.error("Application reset stopped while deleting non-owner authentication accounts", {
+                errorCode: String(error.code || "unknown"),
+                error: String(error.message || error),
+                deletedAuthUsers
+            });
+            throw new HttpsError(
+                "internal",
+                `האיפוס נעצר לאחר מחיקת ${deletedAuthUsers} חשבונות התחברות. נתוני האפליקציה עדיין לא נוקו; יש לבדוק הרשאות Firebase Authentication ולנסות שוב.`
+            );
+        }
+    }
+
+    const deleteCollectionDocuments = async (collectionName, preservedIds = new Set()) => {
         let deletedCount = 0;
         while (true) {
             const snapshot = await db.collection(collectionName).limit(400).get();
             if (snapshot.empty) break;
+            const documentsToDelete = snapshot.docs.filter(document => !preservedIds.has(document.id));
+            if (!documentsToDelete.length) break;
             const batch = db.batch();
-            snapshot.docs.forEach(document => batch.delete(document.ref));
+            documentsToDelete.forEach(document => batch.delete(document.ref));
             await batch.commit();
-            deletedCount += snapshot.size;
+            deletedCount += documentsToDelete.length;
         }
-        deletedCounts[collectionName] = deletedCount;
+        return deletedCount;
+    };
+
+    const deletedCounts = {};
+    let deletingCollection = "";
+    try {
+        for (const collectionName of [
+            "events",
+            "branches",
+            "cancellation_requests",
+            "unavailabilities",
+            "audit_logs",
+            "broadcasts",
+            "push_tokens",
+            "pending_pushes",
+            "push_notification_events",
+            "password_reset_requests",
+            "password_reset_rate_limits"
+        ]) {
+            deletingCollection = collectionName;
+            deletedCounts[collectionName] = await deleteCollectionDocuments(collectionName);
+        }
+        deletingCollection = "musicians";
+        deletedCounts.musicians = await deleteCollectionDocuments("musicians", preservedMusicianIds);
+        deletingCollection = "users";
+        deletedCounts.users = await deleteCollectionDocuments("users", new Set([ownerAuthUser.uid]));
+        deletingCollection = "settings";
+        deletedCounts.settings = await deleteCollectionDocuments("settings");
+        await db.collection("settings").doc("system_status").set({
+            isLocked: false,
+            updatedAt: FieldValue.serverTimestamp()
+        });
+    } catch (error) {
+        logger.error("Application reset failed while clearing Firestore data", {
+            collectionName: deletingCollection,
+            errorCode: String(error.code || "unknown"),
+            error: String(error.message || error),
+            deletedAuthUsers,
+            deletedCounts
+        });
+        throw new HttpsError(
+            "internal",
+            `האיפוס נעצר במהלך ניקוי ${deletingCollection || "נתוני Firestore"}. ייתכן שחלק מהנתונים כבר נמחקו; יש לבדוק את יומני הפונקציה לפני ניסיון נוסף.`
+        );
     }
-    return { deletedCounts };
+
+    logger.info("Application data reset completed while preserving the system owner", {
+        deletedAuthUsers,
+        deletedCounts
+    });
+    return { deletedAuthUsers, deletedCounts };
 });
 
 function isStaffAssignedToEvent(event, musician) {
@@ -1197,7 +1299,11 @@ exports.changeStaffContact = onCall(async request => {
         }
     }
 
-    return { action, authAccountDeleted };
+    return {
+        action,
+        authAccountDeleted,
+        replacedEventCount: scheduledEvents.length
+    };
 });
 
 function createTemporaryPassword() {
